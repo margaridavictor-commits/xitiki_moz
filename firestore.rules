@@ -1,0 +1,81 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+
+    // User Profile Validation
+    function isValidUser(data) {
+      return data.uid is string && data.uid == request.auth.uid &&
+             data.displayName is string && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 100)) &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 200));
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId) && isValidUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isOwner(userId) && isValidUser(incoming()) && 
+                    incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'email', 'bio']);
+    }
+
+    // Group Validation
+    function isValidGroup(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.contributionAmount is number && data.contributionAmount > 0 &&
+             data.frequency in ['daily', 'weekly', 'monthly'] &&
+             data.ownerId == request.auth.uid &&
+             data.isPublic is bool &&
+             data.ownerPhone is string && data.ownerPhone.size() >= 9 && data.ownerPhone.size() <= 15 &&
+             (!('passcode' in data) || (data.passcode is string && data.passcode.size() <= 20)) &&
+             data.memberLimit is number && data.memberLimit >= 2 && data.memberLimit <= 20 &&
+             data.memberIds is list && data.memberIds.size() <= data.memberLimit;
+    }
+
+    match /groups/{groupId} {
+      function isMember() {
+        return isSignedIn() && (request.auth.uid in existing().memberIds || request.auth.uid == existing().ownerId);
+      }
+
+      allow read: if isSignedIn() && (existing().isPublic == true || isMember()); 
+      allow list: if isSignedIn() && resource.data.isPublic == true; 
+      allow create: if isSignedIn() && isValidGroup(incoming()) && incoming().createdAt == request.time;
+      allow update: if (isOwner(existing().ownerId) || isMember()) && (
+        // Action: Activate
+        (isOwner(existing().ownerId) && existing().status == 'draft' && incoming().status == 'active' && 
+         incoming().diff(existing()).affectedKeys().hasOnly(['status'])) ||
+        // Action: Manage members
+        (isOwner(existing().ownerId) && incoming().diff(existing()).affectedKeys().hasAny(['memberIds', 'payoutOrder'])) ||
+        // Action: Join
+        (existing().memberIds.size() < existing().memberLimit && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds']) && incoming().memberIds.hasAll(existing().memberIds) && incoming().memberIds.size() == existing().memberIds.size() + 1) ||
+        // Action: Next Turn
+        (isOwner(existing().ownerId) && existing().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly(['currentTurnIndex']))
+      ) && isValidGroup(incoming());
+      allow delete: if isOwner(existing().ownerId) && existing().status == 'draft';
+    }
+
+    // Contributions
+    function isValidContribution(data) {
+      return data.groupId is string && data.userId == request.auth.uid &&
+             data.amount is number && data.amount > 0 &&
+             data.paymentMethod in ['mpesa', 'emola', 'mkesh', 'bank', 'visa'] &&
+             (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 20)) &&
+             (!('reference' in data) || (data.reference is string && data.reference.size() <= 64));
+    }
+
+    match /groups/{groupId}/contributions/{contributionId} {
+      allow read: if isSignedIn() && (request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds);
+      allow create: if isSignedIn() && isValidContribution(incoming()) && incoming().timestamp == request.time;
+    }
+  }
+}

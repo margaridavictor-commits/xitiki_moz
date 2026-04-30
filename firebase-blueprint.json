@@ -1,0 +1,62 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Information about a Xitiki participant",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName"]
+    },
+    "XitikiGroup": {
+      "title": "Xitiki Group",
+      "description": "A savings circle",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "contributionAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MZN", "EUR", "USD"] },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
+        "ownerId": { "type": "string" },
+        "memberIds": { "type": "array" },
+        "payoutOrder": { "type": "array" },
+        "currentTurnIndex": { "type": "number" },
+        "cycleStartDate": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["draft", "active", "completed"] },
+        "isPublic": { "type": "boolean" },
+        "memberLimit": { "type": "number", "minimum": 2, "maximum": 20 },
+        "ownerPhone": { "type": "string" },
+        "passcode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "contributionAmount", "frequency", "ownerId", "isPublic", "memberLimit", "ownerPhone"]
+    },
+    "Contribution": {
+      "title": "Contribution Record",
+      "description": "Proof of contribution to a xitiki cycle",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "userId": { "type": "string" },
+        "amount": { "type": "number" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "cycleIndex": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["mpesa", "emola", "mkesh", "bank", "visa"] },
+        "phoneNumber": { "type": "string" },
+        "reference": { "type": "string" }
+      },
+      "required": ["groupId", "userId", "amount", "timestamp", "paymentMethod"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "User", "description": "Global users" },
+    "/groups/{groupId}": { "schema": "XitikiGroup", "description": "Active and past groups" },
+    "/groups/{groupId}/contributions/{contributionId}": { "schema": "Contribution", "description": "Payments within a group" }
+  }
+}
